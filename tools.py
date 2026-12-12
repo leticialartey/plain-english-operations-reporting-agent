@@ -6,6 +6,7 @@
 # The model never touches the database directly. It asks for a tool, and my Python
 # code decides whether to run it and sends the result back.
 
+import re
 import sqlite3
 import os
 from datetime import datetime
@@ -17,6 +18,34 @@ import matplotlib.pyplot as plt
 DB_FILE = "inventory.db"
 CHART_FOLDER = "charts"
 MAX_ROWS = 100  # I am capping results so a huge query can't flood the model with data
+
+
+def find_latest_month():
+    # I am reading the latest month in my data, so the stock check below always points
+    # the model to the most recent stock count, even after new months are added
+    connection = sqlite3.connect(f"file:{DB_FILE}?mode=ro", uri=True)
+    latest = connection.execute("SELECT MAX(month) FROM monthly_inventory").fetchone()[0]
+    connection.close()
+    return latest
+
+
+LATEST_MONTH = find_latest_month()
+
+
+def adds_stock_across_months(sql):
+    # I added this for my final project. units_on_hand is the stock left at the end of
+    # each month, like a snapshot. Adding it up (or averaging it) across months doesn't give
+    # how much stock there is. In every test, the model answered the stock question with
+    # 4,138 units of Laundry Detergent, which is 12 months of snapshots added together.
+    # The real stock at the end of December is 60.
+    # I am flagging a query when it adds up or averages units_on_hand without picking
+    # one month, and without keeping each month separate with GROUP BY month.
+    lowered = sql.lower()
+    adds_up_stock = re.search(r"(sum|avg)\s*\(\s*[\w.]*units_on_hand", lowered)
+    one_month = (re.search(r"month\s*=\s*('|\()", lowered)
+                 or re.search(r"month\s+like\s+'\d{4}-\d{2}'", lowered))
+    each_month = re.search(r"group\s+by[^;]*\bmonth\b", lowered)
+    return bool(adds_up_stock) and not one_month and not each_month
 
 
 # Tool 1: run_query
@@ -53,7 +82,7 @@ def run_query(sql):
         "row_count": len(rows),
     }
 
-    # I am attaching notes that guide the model's next step, based on what came back.
+    # I am attaching notes that guide the model's next step, based on what actually came back.
     # I added most of these after my second test run, when the model ignored the rules
     # in its instructions but still paid attention to the tool results.
     notes = []
@@ -75,9 +104,21 @@ def run_query(sql):
                      "name the runner-up, and make a chart.")
 
     # I am telling the model to make a chart when the result compares three or more items
-    elif len(rows) >= 3 and any(isinstance(v, (int, float)) for v in rows[0]):
+    elif (len(rows) >= 3 and any(isinstance(v, (int, float)) for v in rows[0])
+          and not adds_stock_across_months(cleaned)):
         notes.append(f"This result compares {len(rows)} items. Call make_chart with "
                      "ALL of these results before giving your final answer.")
+
+    # I am warning the model when it added up stock across months, and telling it how to
+    # get the real current stock instead
+    if adds_stock_across_months(cleaned):
+        result["stock_across_months"] = True
+        notes.append("STOCK WARNING: units_on_hand is the stock left at the end of each "
+                     "month, like a snapshot. Adding it up or averaging it across months "
+                     "does not give how much stock there is, so these numbers cannot be used "
+                     "in your answer or chart. For current stock, run the query again for "
+                     f"the latest month only, with WHERE month = '{LATEST_MONTH}', and add "
+                     "up units_on_hand across stores.")
 
     # When the model adds up totals, I am automatically attaching the coverage check,
     # so it knows about any missing months right next to the numbers
@@ -94,7 +135,7 @@ def run_query(sql):
 
 # Tool 2: make_chart
 def make_chart(title, labels, values, y_label):
-    # checking the inputs first, because the model might send something unusable
+    # I am checking the inputs first, because the model might send something unusable
     if not labels or not values or len(labels) != len(values):
         return {"status": "error",
                 "error": "labels and values must be non-empty lists of the same length."}
@@ -103,10 +144,10 @@ def make_chart(title, labels, values, y_label):
     except (TypeError, ValueError):
         return {"status": "error", "error": "All values must be numbers."}
 
-    #  creating the charts folder if it doesn't exist yet
+    # I am creating the charts folder if it doesn't exist yet
     os.makedirs(CHART_FOLDER, exist_ok=True)
 
-    # this is drawing a simple bar chart with the value written on top of each bar
+    # I am drawing a simple bar chart with the value written on top of each bar
     figure, axes = plt.subplots(figsize=(8, 5))
     bars = axes.bar([str(label) for label in labels], values, color="#1F4E79")
     axes.set_title(title)
@@ -116,7 +157,7 @@ def make_chart(title, labels, values, y_label):
     plt.xticks(rotation=20, ha="right")
     plt.tight_layout()
 
-    # naming each chart with the date and time so no chart overwrites another
+    # I am naming each chart with the date and time so no chart overwrites another
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     file_path = os.path.join(CHART_FOLDER, f"chart_{timestamp}.png")
     figure.savefig(file_path, dpi=150)
@@ -148,7 +189,7 @@ def check_data_coverage():
     except Exception as problem:
         return {"status": "error", "error": str(problem)}
 
-    # comparing each store's months against the full year to find any gaps
+    # I am comparing each store's months against the full year to find any gaps
     gaps = []
     months_per_store = {}
     for store, months in months_by_store.items():

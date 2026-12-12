@@ -11,7 +11,7 @@ from datetime import datetime
 
 import ollama
 
-from tools import run_query, make_chart, check_data_coverage
+from tools import run_query, make_chart, check_data_coverage, LATEST_MONTH
 
 MODEL = "qwen2.5:7b"
 MAX_STEPS = 10       # I am limiting how many rounds the model can take for one question
@@ -40,6 +40,9 @@ def describe_action(tool_name, result):
     # which is the "actions Python executed" part of my record
     status = result.get("status")
     if tool_name == "run_query":
+        if status == "ok" and result.get("stock_across_months"):
+            return (f"Ran the SQL query in read-only mode and got {result['row_count']} row(s), "
+                    "but flagged it, because it adds up stock across months.")
         if status == "ok":
             return f"Ran the SQL query in read-only mode and got {result['row_count']} row(s)."
         if status == "refused":
@@ -48,6 +51,8 @@ def describe_action(tool_name, result):
     if tool_name == "make_chart":
         if status == "ok":
             return f"Drew the bar chart and saved it as {result['chart_file']}."
+        if "add up stock across months" in result.get("error", ""):
+            return "Refused to draw the chart, because its values add up stock across months."
         if "Chart not drawn" in result.get("error", ""):
             return "Refused to draw the chart, because its data did not match any query result."
         return "Tried to draw the chart, but the inputs were not usable."
@@ -227,6 +232,15 @@ def check_chart_inputs(arguments, query_numbers, query_text):
         if str(label) not in query_text:
             problems.append(f"label '{label}'")
     return problems
+
+
+def is_one_of(value, numbers):
+    # I am checking whether a value matches one of a list of numbers, allowing for rounding
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return False
+    return any(abs(number - real) < 0.01 for real in numbers)
 
 
 def find_unsupported_numbers(answer, tool_numbers):
@@ -422,12 +436,13 @@ def ask_agent(question):
     LAST_RUN_STATS.clear()
     LAST_RUN_STATS.update({"first_try_accepted": None, "rejections": 0,
                            "chart_refusals": 0, "tool_calls": 0, "blocked": False,
-                           "attribution_rejections": 0})
+                           "attribution_rejections": 0, "stock_rejections": 0})
 
     tool_numbers = []   # every number my tools have returned so far for this question
     query_numbers = []  # only the numbers that came from run_query, for checking charts
     query_text = ""     # all run_query results as text, for checking chart labels
     query_records = []  # each run_query's rows, with the filters its SQL used, for attribution
+    stock_sum_numbers = []  # numbers from queries that added up stock across months
     corrections = 0     # how many answers in a row have failed my checks
     chart_files = []    # every chart my chart tool has saved for this question
     needs_chart = is_ranking_question(question)
@@ -449,14 +464,19 @@ def ask_agent(question):
         if not reply.tool_calls:
             answer, had_image = remove_images(reply.content or "")
             unsupported = find_unsupported_numbers(answer, tool_numbers)
+            # I am separating out numbers that came from stock added up across months,
+            # so the model gets the right reason instead of being told it invented them
+            stock_sums = [text for text in unsupported
+                          if is_one_of(text.replace(",", ""), stock_sum_numbers)]
+            unsupported = [text for text in unsupported if text not in stock_sums]
             misattributed = []
-            if ATTRIBUTION_CHECK and not unsupported:
+            if ATTRIBUTION_CHECK and not unsupported and not stock_sums:
                 misattributed = find_misattributed_numbers(answer, query_records)
             promised = promised_without_doing(answer)
             fake_image = had_image and not chart_files
             missing_chart = needs_chart and not chart_files
 
-            passed_checks = not (unsupported or misattributed or promised
+            passed_checks = not (unsupported or stock_sums or misattributed or promised
                                  or fake_image or missing_chart)
 
             # I am recording whether the model's very first answer passed, for my scorecard
@@ -497,6 +517,13 @@ def ask_agent(question):
                 problems.append("These numbers in your answer did not come from any tool "
                                 f"result: {', '.join(unsupported)}. Remove them, or call "
                                 "run_query to get the real figures.")
+            if stock_sums:
+                LAST_RUN_STATS["stock_rejections"] += 1
+                problems.append("These numbers add up stock across months: "
+                                f"{', '.join(stock_sums)}. Stock is a snapshot at the end of "
+                                "each month, so they don't show how much stock there is. "
+                                f"Run the query again with WHERE month = '{LATEST_MONTH}', "
+                                "add up units_on_hand across stores, and use those numbers.")
             if misattributed:
                 LAST_RUN_STATS["attribution_rejections"] += 1
                 problems.append("These numbers are real, but they are attached to the wrong "
@@ -545,7 +572,20 @@ def ask_agent(question):
                     arguments["values"] = fix_list(arguments.get("values"))
                     chart_problems = check_chart_inputs(arguments, query_numbers, query_text)
 
-                if chart_problems:
+                stock_chart = tool_name == "make_chart" and any(
+                    is_one_of(value, stock_sum_numbers) for value in arguments.get("values") or [])
+
+                if chart_problems and stock_chart:
+                    # I am refusing a chart drawn from stock added up across months, and
+                    # telling the model why, so it doesn't think its numbers were invented
+                    LAST_RUN_STATS["chart_refusals"] += 1
+                    log("\n[Check] Chart refused. Its values are stock added up across months.")
+                    result = {"status": "error",
+                              "error": "Chart not drawn. Its values add up stock across "
+                                       "months, which does not show how much stock there is. "
+                                       "Run the query again with WHERE month = "
+                                       f"'{LATEST_MONTH}' and chart those results."}
+                elif chart_problems:
                     # I am refusing to draw a chart that contains data no query returned
                     LAST_RUN_STATS["chart_refusals"] += 1
                     log(f"\n[Check] Chart refused. These did not come from any query result: "
@@ -568,8 +608,16 @@ def ask_agent(question):
 
             # I am remembering every number the tools returned, for my evidence check,
             # and every chart that was actually saved
-            collect_numbers(result, tool_numbers)
-            if tool_name == "run_query" and result.get("status") == "ok":
+            if result.get("stock_across_months"):
+                # I am keeping the numbers from a query that added up stock across months
+                # out of my evidence, so they can't be used in an answer or a chart.
+                # I still keep the names, because they are real product and store names.
+                collect_numbers(result.get("rows"), stock_sum_numbers)
+                query_text += json.dumps(result.get("rows"))
+            else:
+                collect_numbers(result, tool_numbers)
+            if (tool_name == "run_query" and result.get("status") == "ok"
+                    and not result.get("stock_across_months")):
                 collect_numbers(result.get("rows"), query_numbers)
                 query_text += json.dumps(result.get("rows"))
                 query_records.append((result.get("rows") or [],

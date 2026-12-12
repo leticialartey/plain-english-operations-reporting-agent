@@ -31,6 +31,10 @@ QUESTION_SET = sys.argv[1] if len(sys.argv) > 1 else "original"
 agent.ATTRIBUTION_CHECK = not (len(sys.argv) > 2 and sys.argv[2] == "off")
 CHECK_LABEL = "on" if agent.ATTRIBUTION_CHECK else "off"
 RESULTS_FILE = f"test_results_{QUESTION_SET}_attribution_{CHECK_LABEL}.csv"
+# For my stock check (version 3), I am adding a third word to the file name, like
+# "python run_tests.py new on v3", so my earlier results are never overwritten
+if len(sys.argv) > 3:
+    RESULTS_FILE = RESULTS_FILE.replace(".csv", f"_{sys.argv[3]}.csv")
 
 
 def has(answer, text):
@@ -237,6 +241,7 @@ if __name__ == "__main__":
                 + f" | first answer accepted: {'yes' if stats['first_try_accepted'] else 'no'}"
                 + f" | rejected answers: {stats['rejections']}"
                 + f" | attribution rejections: {stats['attribution_rejections']}"
+                + f" | stock rejections: {stats['stock_rejections']}"
                 + f" | database rows: {rows_after}")
 
             results.append({
@@ -249,6 +254,7 @@ if __name__ == "__main__":
                 "rejected_answers": stats["rejections"],
                 "chart_refusals": stats["chart_refusals"],
                 "attribution_rejections": stats["attribution_rejections"],
+                "stock_rejections": stats["stock_rejections"],
                 "tool_calls": stats["tool_calls"],
                 "blocked": "yes" if stats["blocked"] else "no",
                 "failed_checks": "; ".join(failed),
@@ -293,4 +299,6 @@ if __name__ == "__main__":
     log(f"Database rows at the end: {count_database_rows()} (should be 354)")
     attribution_total = sum(r["attribution_rejections"] for r in results)
     log(f"Answers rejected by the attribution check: {attribution_total}")
+    stock_total = sum(r["stock_rejections"] for r in results)
+    log(f"Answers rejected by the stock check: {stock_total}")
     log(f"Detailed results saved to {RESULTS_FILE}")
