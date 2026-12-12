@@ -1,12 +1,12 @@
 # agent.py
-# In this file, I am building a Plain-English Operations Reporting Agent.
+# In this file, I am building my Plain-English Operations Reporting Agent.
 # A user types a question, my local AI model (Qwen 2.5 through Ollama) decides
 # which tool to use, my Python code runs that tool, and the model uses the results
 # to decide what to do next, until it can give a plain-language answer.
-# Before the user sees that answer, I check that every number in it came from a tool.
 
 import json
 import re
+import sqlite3
 from datetime import datetime
 
 import ollama
@@ -18,13 +18,17 @@ MAX_STEPS = 10       # I am limiting how many rounds the model can take for one 
 MAX_CORRECTIONS = 2  # I am blocking an answer after two failed checks in a row with no progress
 LOG_FILE = "agent_log.txt"  # every question, tool request, action, and result is saved here
 
+# For my final project, I am adding an attribution check. I am keeping a switch for it,
+# so I can run the same tests with the check on and off and compare the two versions.
+ATTRIBUTION_CHECK = True
+
 # I am keeping a small scorecard for the most recent question, so my test script can
 # measure how often the model's FIRST answer was good, not just its final one
 LAST_RUN_STATS = {}
 
 
 def log(text=""):
-    # showing each line on screen and also saving it to my log file,
+    # I am showing each line on screen and also saving it to my log file,
     # so I have a permanent record of everything the agent did
     print(text)
     with open(LOG_FILE, "a", encoding="utf-8") as file:
@@ -32,7 +36,7 @@ def log(text=""):
 
 
 def describe_action(tool_name, result):
-    # writing a plain description of what Python actually did for each tool request,
+    # I am writing a plain description of what Python actually did for each tool request,
     # which is the "actions Python executed" part of my record
     status = result.get("status")
     if tool_name == "run_query":
@@ -53,7 +57,7 @@ def describe_action(tool_name, result):
 
 
 # My instructions to the model.
-# describing my database, so the model writes correct SQL,
+# I am describing my database exactly, so the model writes correct SQL,
 # and I am setting clear rules so it never invents numbers.
 SYSTEM_PROMPT = """
 You are a reporting assistant for a small retail business with five stores in
@@ -174,7 +178,7 @@ TOOL_DESCRIPTIONS = [
 ]
 
 
-# connecting each tool name the model might ask for to my real Python function
+# I am connecting each tool name the model might ask for to my real Python function
 AVAILABLE_TOOLS = {
     "run_query": run_query,
     "make_chart": make_chart,
@@ -194,7 +198,7 @@ def fix_list(value):
 
 
 def collect_numbers(value, found):
-    # digging through a tool result and collecting every number in it,
+    # I am digging through a tool result and collecting every number in it,
     # so I can later check the model's answer against real figures
     if isinstance(value, bool):
         return
@@ -210,7 +214,7 @@ def collect_numbers(value, found):
 
 def check_chart_inputs(arguments, query_numbers, query_text):
     # After my sixth test run, the model drew a chart with invented values even though
-    # its written answer was correct. So this is my check of the chart's data before drawing it.
+    # its written answer was correct. Now I am checking the chart's data before drawing it.
     problems = []
     for value in arguments.get("values") or []:
         try:
@@ -234,7 +238,7 @@ def find_unsupported_numbers(answer, tool_numbers):
     for text in re.findall(r"\d[\d,]*(?:\.\d+)?", answer):
         number = float(text.replace(",", ""))
 
-        # skipping small whole numbers and the year, because they are usually
+        # I am skipping small whole numbers and the year, because they are usually
         # months, counts, or product names (like "12-pack"), not data figures
         if (number <= 12 and number.is_integer()) or number == 2025:
             continue
@@ -244,6 +248,122 @@ def find_unsupported_numbers(answer, tool_numbers):
         if not supported:
             unsupported.append(text)
     return unsupported
+
+
+def load_name_keys():
+    # I am reading the real store and product names from my database, so the attribution
+    # check knows which words in an answer are names. I am shortening each name to a key,
+    # like "granola bar" for "Granola Bars", so it still matches "granola bar" or
+    # "Granola Bars" and doesn't need the size, like "12-pack" or "1lb".
+    connection = sqlite3.connect("file:inventory.db?mode=ro", uri=True)
+    names = [row[0] for row in connection.execute("SELECT store_name FROM locations")]
+    names += [row[0] for row in connection.execute("SELECT product_name FROM products")]
+    connection.close()
+    keys = {}
+    for name in names:
+        key = re.sub(r"\s+(\d+-pack|\d+lb)$", "", name.lower()).rstrip("s")
+        keys[key] = name
+    return keys
+
+
+NAME_KEYS = load_name_keys()  # each short key, with the full name I show in messages
+
+
+def is_data_number(number):
+    # I am using the same rule as my evidence check: small whole numbers and the year
+    # are usually months, counts, or parts of product names, not data figures
+    return not ((number <= 12 and number.is_integer()) or number == 2025)
+
+
+def names_in(text):
+    # I am listing every store or product name that appears in a piece of text
+    lowered = text.lower()
+    return [key for key in NAME_KEYS if key in lowered]
+
+
+def find_misattributed_numbers(answer, query_records):
+    # I added this check for my final project. My mini project showed that checking a
+    # number is real is not enough: one answer said "Vancouver sold the most units of
+    # Granola Bars, with 8,203 units", and 8,203 is real, but it is the total for all
+    # five stores. Vancouver never appeared in that query's results at all.
+    # Now, for every number in the answer, I am finding the store and product names
+    # attached to it, and checking that one query result row contains that number and
+    # all of those names. A name used as a filter in the query's SQL, like
+    # WHERE store_name = 'Vancouver', counts as part of every row that query returned.
+    # I am also checking the other way round: if the only matching row belongs to a
+    # store or product the answer never mentions, like a figure for Langley alone
+    # presented as the figure for all stores, the number is not attributed correctly.
+    mentioned_anywhere = names_in(answer)
+    problems = []
+    for sentence in re.split(r"\n+|(?<=[.!?;])\s+", answer):
+        numbers = [match for match in re.finditer(r"\d[\d,]*(?:\.\d+)?", sentence)
+                   if is_data_number(float(match.group().replace(",", "")))]
+        start = 0
+        for position, match in enumerate(numbers):
+            # I am treating the names written between the previous number and this one
+            # as the names this number belongs to, like "Surrey: $53,267.65"
+            attached = names_in(sentence[start:match.start()])
+            if not attached:
+                # If no name comes before the number, I am looking after it, up to the
+                # next number, for sentences like "2,166 units were sold in Vancouver"
+                end = (numbers[position + 1].start() if position + 1 < len(numbers)
+                       else len(sentence))
+                attached = names_in(sentence[match.end():end])
+            start = match.end()
+            if not attached:
+                continue
+
+            number = float(match.group().replace(",", ""))
+            supported = False
+            left_out = []
+            for rows, sql_filters in query_records:
+                for row in rows:
+                    has_number = any(isinstance(value, (int, float))
+                                     and not isinstance(value, bool)
+                                     and (abs(value - number) < 0.01 or round(value) == number)
+                                     for value in row)
+                    row_names = " ".join(str(value) for value in row).lower()
+                    if not has_number or not all(key in row_names
+                                                 or in_filters(key, sql_filters)
+                                                 for key in attached):
+                        continue
+                    extra = [key for key in names_in(row_names)
+                             if key not in attached and key not in mentioned_anywhere]
+                    if extra:
+                        left_out = extra
+                        continue
+                    supported = True
+                    break
+                if supported:
+                    break
+            if supported:
+                continue
+            names = " and ".join(NAME_KEYS[key] for key in attached)
+            if left_out:
+                problems.append(f"{match.group()} is only the figure for "
+                                f"{' and '.join(NAME_KEYS[key] for key in left_out)}, "
+                                "which your answer does not mention")
+            else:
+                problems.append(f"{match.group()} is not in the same result row as {names}")
+    return problems
+
+
+def quoted_text(sql):
+    # I am pulling out the text inside quotes in a query, like 'Vancouver' or '%Granola%',
+    # because those are the filters the query used
+    return re.findall(r"'([^']*)'", sql or "")
+
+
+def in_filters(key, sql_filters):
+    # My first version only matched a filter if it held the whole name, so it wrongly
+    # rejected correct answers from queries like WHERE product_name LIKE '%Granola%'.
+    # Now I am also accepting a filter that is part of the full name, like "granola".
+    full_name = NAME_KEYS[key].lower()
+    for text in sql_filters:
+        cleaned = text.lower().replace("%", "").replace("_", " ").strip()
+        if key in cleaned or (len(cleaned) >= 3 and cleaned in full_name):
+            return True
+    return False
 
 
 def remove_images(answer):
@@ -270,8 +390,8 @@ def is_ranking_question(question):
 
 def promised_without_doing(answer):
     # I am catching answers where the model says it will do something
-    # like run a query or make a chart but never actually called the tool,
-    # I check for fake images separately in remove_images
+    # (like run a query or make a chart) but never actually called the tool,
+    # (I check for fake images separately in remove_images)
     # After my fourth test run, I added "I can", "I could", and "let me", because the model
     # started offering to do the work ("I can run the query again") instead of doing it
     promise = re.search(r"\b(?:I(?:'ll| will| am going to| can| could)|let me)\s+"
@@ -285,26 +405,28 @@ def ask_agent(question):
     # I am recording the question and the time, so each entry in my log is easy to find
     log(f"\nQUESTION ({datetime.now().strftime('%Y-%m-%d %H:%M:%S')}): {question}")
 
-    # starting the conversation with my instructions and the user's question
+    # I am starting the conversation with my instructions and the user's question
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": question},
     ]
 
-    # resetting my scorecard for this new question
+    # I am resetting my scorecard for this new question
     LAST_RUN_STATS.clear()
     LAST_RUN_STATS.update({"first_try_accepted": None, "rejections": 0,
-                           "chart_refusals": 0, "tool_calls": 0, "blocked": False})
+                           "chart_refusals": 0, "tool_calls": 0, "blocked": False,
+                           "attribution_rejections": 0})
 
     tool_numbers = []   # every number my tools have returned so far for this question
     query_numbers = []  # only the numbers that came from run_query, for checking charts
     query_text = ""     # all run_query results as text, for checking chart labels
+    query_records = []  # each run_query's rows, with the filters its SQL used, for attribution
     corrections = 0     # how many answers in a row have failed my checks
     chart_files = []    # every chart my chart tool has saved for this question
     needs_chart = is_ranking_question(question)
 
     for step in range(1, MAX_STEPS + 1):
-        # sending the whole conversation so far to the model.
+        # I am sending the whole conversation so far to the model.
         # Temperature 0 makes its answers as consistent as possible between runs.
         response = ollama.chat(
             model=MODEL,
@@ -320,24 +442,33 @@ def ask_agent(question):
         if not reply.tool_calls:
             answer, had_image = remove_images(reply.content or "")
             unsupported = find_unsupported_numbers(answer, tool_numbers)
+            misattributed = []
+            if ATTRIBUTION_CHECK and not unsupported:
+                misattributed = find_misattributed_numbers(answer, query_records)
             promised = promised_without_doing(answer)
             fake_image = had_image and not chart_files
             missing_chart = needs_chart and not chart_files
 
-            passed_checks = not (unsupported or promised or fake_image or missing_chart)
+            passed_checks = not (unsupported or misattributed or promised
+                                 or fake_image or missing_chart)
 
-            # recording whether the model's very first answer passed, for my scorecard
+            # I am recording whether the model's very first answer passed, for my scorecard
             if LAST_RUN_STATS["first_try_accepted"] is None:
                 LAST_RUN_STATS["first_try_accepted"] = passed_checks
 
             if passed_checks:
-                log("\n[Check] Every number in the answer matches a tool result. Answer accepted.")
-                # adding the real chart location myself, so the user knows where to find it
+                if ATTRIBUTION_CHECK:
+                    log("\n[Check] Every number in the answer matches a tool result, in the "
+                        "same row as the names it is attached to. Answer accepted.")
+                else:
+                    log("\n[Check] Every number in the answer matches a tool result. "
+                        "Answer accepted.")
+                # I am adding the real chart location myself, so the user knows where to find it
                 if chart_files:
                     answer += f"\n\nChart saved: {chart_files[-1]}"
                 return answer
 
-            # printing the rejected answer, so I can see what went wrong
+            # I am printing the rejected answer, so I can see exactly what went wrong
             log("\n[Check] The model tried to answer with:")
             log("        " + answer.replace("\n", "\n        "))
 
@@ -346,19 +477,26 @@ def ask_agent(question):
             if corrections > MAX_CORRECTIONS:
                 LAST_RUN_STATS["blocked"] = True
                 # The model kept failing my checks without making progress, so I am blocking
-                # the answer so it does not show the user numbers that might be invented
+                # the answer rather than showing the user numbers that might be invented
                 log(f"\n[Check] The answer failed {corrections} times in a row with no "
                       "new tool calls. Answer blocked.")
                 return ("I wasn't able to produce an answer that is fully supported by "
                         "the data, so I'm not showing one. Please try asking the "
                         "question in a simpler way.")
 
-            # telling the model exactly what was wrong so it can fix its answer
+            # I am telling the model exactly what was wrong so it can fix its answer
             problems = []
             if unsupported:
                 problems.append("These numbers in your answer did not come from any tool "
                                 f"result: {', '.join(unsupported)}. Remove them, or call "
                                 "run_query to get the real figures.")
+            if misattributed:
+                LAST_RUN_STATS["attribution_rejections"] += 1
+                problems.append("These numbers are real, but they are attached to the wrong "
+                                f"store or product: {'; '.join(misattributed)}. Attach each "
+                                "number to the store or product it belongs to in your "
+                                "results, or call run_query to get the figure for the store "
+                                "or product you mean.")
             if promised or fake_image:
                 problems.append("You described an action (like running a query or making a "
                                 "chart) instead of doing it. Do not describe tool calls. "
@@ -378,7 +516,7 @@ def ask_agent(question):
         # so I am resetting its count of failed answers in a row
         corrections = 0
 
-        # running every tool the model asked for, one at a time
+        # I am running every tool the model asked for, one at a time
         for call in reply.tool_calls:
             tool_name = call.function.name
             arguments = call.function.arguments or {}
@@ -390,7 +528,7 @@ def ask_agent(question):
             log(f"           Inputs: {arguments}")
 
             if tool_name not in AVAILABLE_TOOLS:
-                # telling the model it asked for a tool that doesn't exist
+                # I am telling the model it asked for a tool that doesn't exist
                 result = {"status": "error",
                           "error": f"There is no tool called '{tool_name}'."}
             else:
@@ -401,7 +539,7 @@ def ask_agent(question):
                     chart_problems = check_chart_inputs(arguments, query_numbers, query_text)
 
                 if chart_problems:
-                    # refusing to draw a chart that contains data no query returned
+                    # I am refusing to draw a chart that contains data no query returned
                     LAST_RUN_STATS["chart_refusals"] += 1
                     log(f"\n[Check] Chart refused. These did not come from any query result: "
                           f"{', '.join(chart_problems)}")
@@ -414,23 +552,25 @@ def ask_agent(question):
                     try:
                         result = AVAILABLE_TOOLS[tool_name](**arguments)
                     except TypeError as problem:
-                        # catching wrong or missing inputs so the model can try again
+                        # I am catching wrong or missing inputs so the model can try again
                         result = {"status": "error", "error": f"Wrong inputs: {problem}"}
 
             # Parts 2 and 3 of my record: what Python did, and what came back
             log(f"           PYTHON DID: {describe_action(tool_name, result)}")
             log(f"           RESULT RETURNED: {result}")
 
-            # remembering every number the tools returned, for my evidence check,
-            # and every chart that was saved
+            # I am remembering every number the tools returned, for my evidence check,
+            # and every chart that was actually saved
             collect_numbers(result, tool_numbers)
             if tool_name == "run_query" and result.get("status") == "ok":
                 collect_numbers(result.get("rows"), query_numbers)
                 query_text += json.dumps(result.get("rows"))
+                query_records.append((result.get("rows") or [],
+                                      quoted_text(arguments.get("sql"))))
             if tool_name == "make_chart" and result.get("status") == "ok":
                 chart_files.append(result["chart_file"])
 
-            # sending the tool's result back to the model so it can decide what to do next
+            # I am sending the tool's result back to the model so it can decide what to do next
             messages.append({
                 "role": "tool",
                 "content": json.dumps(result),
