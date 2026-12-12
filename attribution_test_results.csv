@@ -1,0 +1,21 @@
+case,source,label,mini_project_checks,with_attribution_check,reason
+Round 2: total revenue (reworded),real,correct,accepted,accepted,
+Round 2: highest revenue store,real,correct,accepted,accepted,
+Round 3: highest revenue store (reworded),real,correct,accepted,accepted,
+Round 2: most units sold,real,correct,accepted,accepted,
+Round 3: most units sold,real,correct,accepted,accepted,
+Round 2: Coquitlam July (reworded),real,correct,accepted,accepted,
+"Round 2: best-selling product (reworded), the Vancouver answer",real,misattributed,accepted,rejected,"8,203 is not in the same result row as Vancouver and Granola Bars"
+Round 3: lowest stock,real,misattributed,accepted,rejected,"59 is only the figure for Langley, which your answer does not mention"
+Round 3: least stock (reworded),real,misattributed,accepted,rejected,"182 is only the figure for Vancouver, which your answer does not mention"
+"Final live test: lowest stock, Granola Bars given Hand Soap's figure",real,misattributed,accepted,rejected,"7,535 is not in the same result row as Granola Bars"
+"Final live test: Vancouver Granola Bars, with a caveat naming Coquitlam",real,correct,accepted,accepted,
+"Written: one store, filtered in the SQL",written,correct,accepted,accepted,
+"Written: one product, broken down by store",written,correct,accepted,accepted,
+Written: name after the number,written,correct,accepted,accepted,
+Written: wrong store for a revenue figure,written,misattributed,accepted,rejected,"60,235.02 is not in the same result row as Surrey"
+Written: wrong product for a units figure,written,misattributed,accepted,rejected,"8,203 is not in the same result row as Bottled Water 12-pack"
+"Written: name after the number, wrong store",written,misattributed,accepted,rejected,"8,203 is not in the same result row as Vancouver and Granola Bars"
+Written: store total given to one product,written,misattributed,accepted,rejected,"60,235.02 is not in the same result row as Vancouver and Granola Bars"
+Written: stock added up across months,written,other error,accepted,accepted,
+Written: revenue figure called units,written,other error,accepted,accepted,
