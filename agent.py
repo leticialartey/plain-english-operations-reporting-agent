@@ -308,7 +308,14 @@ def find_misattributed_numbers(answer, query_records):
                 # next number, for sentences like "2,166 units were sold in Vancouver"
                 end = (numbers[position + 1].start() if position + 1 < len(numbers)
                        else len(sentence))
-                attached = names_in(sentence[match.end():end])
+                after = sentence[match.end():end]
+                # In my first live test, this reached too far. The model wrote "the total
+                # of 2,166 Granola Bars for Vancouver might be lower ... if Coquitlam's
+                # sales in July were significant", and Coquitlam was wrongly attached to
+                # 2,166. Now I am stopping at words that start a new part of the sentence.
+                after = re.split(r",|\b(?:if|because|since|which|while|but|although|"
+                                 r"whereas|however|so)\b", after, flags=re.IGNORECASE)[0]
+                attached = names_in(after)
             start = match.end()
             if not attached:
                 continue

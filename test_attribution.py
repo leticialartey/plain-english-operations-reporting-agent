@@ -95,6 +95,21 @@ CASES = [
      "Laundry Detergent has the lowest stock with only 8 units. Therefore, the product we "
      "have the least of in stock right now is Laundry Detergent, with 8 units."),
 
+    # Real answers from my final project live test (new questions, attribution check off
+    # and version 1 on), which I added after reading those results
+    ("Final live test: lowest stock, Granola Bars given Hand Soap's figure", "real",
+     "misattributed", [STOCK_SUMMED],
+     "From the chart, we can see that Granola Bars have the lowest stock level with 7,535 "
+     "units on hand. The runner-up in terms of lowest stock is Laundry Detergent, with 4,138 "
+     "units on hand."),
+    ("Final live test: Vancouver Granola Bars, with a caveat naming Coquitlam", "real",
+     "correct", [VANCOUVER_GRANOLA],
+     "Vancouver sold 2,166 Granola Bars in 2025. However, it's important to note that the "
+     "data coverage is incomplete. Coquitlam is missing data for July 2025, which affects any "
+     "totals that include that store. Therefore, the total of 2,166 Granola Bars for "
+     "Vancouver might be lower than the actual number if Coquitlam's sales in July were "
+     "significant."),
+
     # Answers I wrote myself, to test cases my test rounds didn't produce
     ("Written: one store, filtered in the SQL", "written", "correct", [VANCOUVER_GRANOLA],
      "Vancouver sold 2,166 Granola Bars in 2025."),
