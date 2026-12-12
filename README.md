@@ -2,15 +2,35 @@
 
 An AI agent that answers everyday business questions about a fictional retail company's sales and inventory. A manager with no technical background types a question such as "Which store has the highest revenue in 2025?", and the agent looks up the numbers in a database, makes a chart when the question asks for a ranking or comparison, and explains the answer in plain English.
 
-The agent is designed so that every figure in an answer comes from a tool result. Python checks this before any answer is shown. If the data needed to answer a question doesn't exist, the agent is instructed to say so instead of guessing, and it it did so in every test of missing data.
+The agent is designed so that every figure in an answer comes from a tool result, is attached to the right store or product, and is not a stock figure added up across months. Python checks all of this before any answer is shown. If the data needed to answer a question doesn't exist, the agent is instructed to say so instead of guessing, and it did so in every test.
+
+This project was built in two stages for CSYE 7374 Introduction to Agentic AI at Northeastern University: a mini project, and a final project that extends it. The `main` branch holds the final version (version 4). The final project report explains the work and results in detail.
+
+## What the final project added
+
+My mini project showed two problems that its checks could not catch:
+
+1. **A real number attached to the wrong store.** One answer said "Vancouver sold the most units of Granola Bars, with 8,203 units." 8,203 is the total for all five stores; Vancouver sold 2,166. It passed because the number really came from a query.
+2. **Stock added up across months.** Asked "Which product is running lowest on stock?", the agent added up 12 monthly stock counts and reported 4,138 units of Laundry Detergent. The real stock at the end of December is 60.
+
+For the final project, I added two Python checks, built and tested in four versions:
+
+| Version | What changed | Why, from my tests |
+|---|---|---|
+| 1 | Attribution check added | The Vancouver 8,203 answer passed every mini project check |
+| 2 | The check stops reading names after a number at words like "if", "because" and "which" | Version 1 rejected a correct answer, and the model ran out of steps |
+| 3 | Stock check added | "Which product is running lowest on stock?" was wrong in every earlier run |
+| 4 | A name in brackets right after a number, like "8,203 units (Vancouver)", is attached to that number | Version 3 accepted that answer, because it never read brackets |
+
+I also added 10 new test questions that mix one store with one product, two offline test files that test the checks without the model, and a way to run the test suite with the attribution check on or off.
 
 ## How it works
 
 The agent has three parts working together.
 
-**The model.** Qwen 2.5 7B, a free large language model (LLM) running locally on my Mac through Ollama. It reads the question, decides which tool to use, writes the SQL, and writes the final answer.
+**The model.** Qwen 2.5 7B, a free large language model (LLM) running locally on my Mac through Ollama, at temperature 0. It reads the question, decides which tool to use, writes the SQL, and writes the final answer.
 
-**The tools.** Three Python functions the agent can ask for:
+**The tools.** Three Python functions the model can ask for:
 
 - `run_query` runs a SQL query on the database. It only accepts queries that start with SELECT or WITH, and it opens the database in read-only mode, so data can never be changed.
 - `make_chart` draws a bar chart from labels and values the model provides, and saves it in the `charts` folder.
@@ -18,17 +38,28 @@ The agent has three parts working together.
 
 **The checks.** Python code that guides the model and inspects its work. It works in two places.
 
-First, in the tool results. When a query uses LIMIT, the result includes a note telling the model to run it again without LIMIT. When a result compares three or more items, the note tells the model to make a chart. When a query adds up totals (SUM, COUNT, or AVG), Python automatically runs the coverage check and attaches the result, so the model is told about missing months next to the numbers.
+First, in the tool results. When a query uses LIMIT, the result includes a note telling the model to run it again without LIMIT. When a result compares three or more items, the note tells the model to make a chart. When a query adds up totals (SUM, COUNT, or AVG), Python automatically runs the coverage check and attaches the result, so the model is told about missing months next to the numbers. When a query adds up or averages stock (`units_on_hand`) without choosing one month, Python flags it with a stock warning that names the latest month in the data (final project).
 
-Second, on every answer before it is shown. Python rejects an answer if it contains a number that no tool returned, if it describes an action ("I will run the query", "I can create a chart") instead of doing it, if it shows an image link when no chart was made, or if the question contains a ranking word (such as highest, most, best, top, or compare) and no chart was made. Python also refuses to draw a chart if any of its labels or values didn't appear in a query result. Small whole numbers from 1 to 12 and the year 2025 are not checked, because they are usually months, counts, or product names such as "12-pack".
+Second, on every answer before it is shown. Python rejects an answer if:
+
+- it contains a number that no tool returned (the evidence check),
+- a number is real but not in the same query result row as the store or product it is attached to (the attribution check, final project),
+- it uses a number from a query that added up stock across months (the stock check, final project),
+- it describes an action ("I will run the query", "I can create a chart") instead of doing it,
+- it shows an image link when no chart was made,
+- or the question contains a ranking word (such as highest, most, best, top, or compare) and no chart was made.
+
+Python also refuses to draw a chart if any of its labels or values didn't appear in a query result, or if its values are stock added up across months. Small whole numbers from 1 to 12 and the year 2025 are not checked, because they are usually months, counts, or product names such as "12-pack".
+
+**How the attribution check decides which names a number belongs to.** It reads the store and product names written between the previous number and this one, as in "Surrey: $53,267.65". If there are none, it reads the names after the number, up to a comma or a word like "if" or "which". A name in brackets right after the number also counts. A name used as a filter in the query's SQL, such as `WHERE store_name = 'Vancouver'`, counts as part of every row that query returned. If the only row with that number belongs to a store or product the answer never mentions, the number is rejected too. The switch `ATTRIBUTION_CHECK` at the top of `agent.py` turns this check on or off.
 
 When an answer is rejected, Python tells the model exactly what was wrong, and the model tries again. If the model gives three rejected answers in a row without calling a tool in between, the answer is blocked and the user is told no verified answer could be produced. Each question is also limited to 10 rounds.
 
 The model asks for a tool, Python runs it and returns the result, and the model uses that result to decide what to do next. This loop repeats until the model gives an answer that passes every check.
 
-**The grader (for testing only).** Separate from the agent, `run_tests.py` contains a grader that I use to measure how well the agent works. It asks each test question automatically and marks the final answer as pass or fail by comparing it with the answer key: for example, whether it has the right figures, names the runner-up, mentions Coquitlam's missing July, and includes a chart when one is required. The checks and the grader both inspect answers, but they are different. The checks are part of the agent and run before every answer is shown, without knowing the correct answers. The grader knows the correct answers, but it is not part of the agent and only runs during testing.
+**The grader (for testing only).** Separate from the agent, `run_tests.py` contains a grader that I use to measure how well the agent works. It asks each test question automatically and marks the final answer as pass or fail by comparing it with the answer key: for example, whether it has the right figures, names the runner-up, mentions Coquitlam's missing July, includes a chart when one is required, and (for the new questions) does not use a figure that belongs to something else, such as the all-store total. The checks are part of the agent and run before every answer is shown, without knowing the correct answers. The grader knows the correct answers, but it is not part of the agent and only runs during testing. Because the grader only looks for words and numbers, I also read every final answer myself.
 
-## The database
+## The data
 
 `inventory.db` is a fictional SQLite database for a retail business with five stores, named after real cities in British Columbia, Canada (Vancouver, Surrey, Burnaby, Coquitlam, and Langley). It covers six products with monthly totals for January to December 2025: units sold, revenue in Canadian dollars, and units on hand at the end of each month. It has 354 records.
 
@@ -44,15 +75,19 @@ All data is invented. No real business, customer, or personal records are used.
 |---|---|
 | `requirements.txt` | The Python packages the project needs, for installing with one command. |
 | `create_inventory_database.py` | Builds `inventory.db`. Produces identical data every run. |
-| `expected_answers.py` | Queries the database directly with SQL to get the correct answers to test questions 1 to 4 and four bonus questions. |
-| `answer_key.txt` | The verified correct answers and expected agent behaviour for all five test questions and the reworded versions, the stock question (a known limitation), and the correct answers to the bonus questions. |
+| `expected_answers.py` | Queries the database directly with SQL to get the correct answers to the test questions (1 to 4 and 6 to 10) and four bonus questions. |
+| `answer_key.txt` | The verified correct answers and expected agent behaviour for every test question and its reworded version, and for the bonus questions. |
 | `inventory_database.xlsx` | An Excel copy of the database. Its Answer Check sheet recalculates the answers to test questions 1 to 4 and bonus questions 1, 2, and 4 with formulas, as an independent check on the SQL. |
-| `tools.py` | The three tools. Run it directly to test the tools on their own, without the model. |
-| `agent.py` | The agent: instructions to the model, the decision loop, and the answer checks. Run it to ask questions. |
-| `run_tests.py` | Runs the test questions automatically, grades each answer against the answer key, and measures accuracy. |
-| `agent_log.txt` | The record of every session since logging was added: each question, every tool the model requested, what Python did, what came back, every check, and the final answer. Entries up to and including the second test round say “the AI” in their [Check] lines; entries from the third test round onward say “the model”. Only the wording changed, not the agent’s behaviour. |
+| `tools.py` | The three tools, and the stock check on queries. Run it directly to test the tools on their own, without the model. |
+| `agent.py` | The agent: instructions to the model, the decision loop, and all the answer checks, including the attribution and stock checks. Run it to ask questions. |
+| `run_tests.py` | Runs the test questions automatically, grades each answer against the answer key, and measures accuracy. It can run the original or the new questions, with the attribution check on or off. |
+| `test_attribution.py` | Final project. Tests the attribution check on 23 labelled answers, with no model involved. |
+| `test_stock_check.py` | Final project. Tests the stock check on 7 queries, with no model involved. |
+| `attribution_test_results.csv` | The latest results of `test_attribution.py`. |
+| `agent_log.txt` | The record of every session since logging was added: each question, every tool the model requested, what Python did, what came back, every check, and the final answer. |
 | `charts/` | Charts saved by the agent and by the tool self-tests. |
-| `test_records/` | Evidence from development: `test_run_1.txt` to `test_run_7.txt` (terminal output from the seven development runs; runs 1 to 6 each revealed a problem that was then fixed, and run 7 was the first where all four questions passed), `test_run_8.txt` to `test_run_10.txt` (the stock question and the attempted fixes), and the results of all three test rounds. |
+| `test_records/` | Mini project evidence: `test_run_1.txt` to `test_run_10.txt` (terminal output from the development runs) and the results of the three mini project test rounds. |
+| `test_records/final/` | Final project evidence: the results of every live test run for each version (check off, versions 1 to 4) and the regression runs. |
 
 ## Setup
 
@@ -92,13 +127,15 @@ The output should include `monthly_inventory: 354 rows`.
 python expected_answers.py
 ```
 
-**3. Test the tools on their own (optional)**
+**3. Test the tools and checks on their own, without the model**
 
 ```bash
 python tools.py
+python test_attribution.py
+python test_stock_check.py
 ```
 
-Runs six self-tests: a normal query, a chart, a missing data query, a refused DELETE, a query with an error, and the coverage check finding Coquitlam's missing July.
+`tools.py` runs six self-tests: a normal query, a chart, a missing data query, a refused DELETE, a query with an error, and the coverage check finding Coquitlam's missing July. `test_attribution.py` should end with 12/12 correct answers accepted, 9/9 misattributed answers rejected, and 0/2 other errors rejected. `test_stock_check.py` should end with 7/7 queries handled correctly. These take a few seconds and don't need Ollama.
 
 **4. Ask the agent questions**
 
@@ -106,17 +143,21 @@ Runs six self-tests: a normal query, a chart, a missing data query, a refused DE
 python agent.py
 ```
 
-Type a question and press Enter. Type quit to stop. In my tests on a MacBook Pro with an M5 chip and 16 GB of memory, answers took between about 3 and 46 seconds. They may take longer on other computers, especially ones with less memory or without a recent Apple chip or a dedicated graphics card. The first question after starting Ollama is usually slower too, while the model loads into memory.
+Type a question and press Enter. Type `quit` to stop. In my final tests, answers took between about 2 and 60 seconds.
 
-**5. Run the full test suite**
+**5. Run the test suite**
 
 ```bash
-python run_tests.py
+python run_tests.py original on v4
+python run_tests.py new on v4
+python run_tests.py new off
 ```
 
-Runs 17 tests, which took about 7 minutes on my Mac. Results are saved to `test_results.csv` and the full record is added to `agent_log.txt`.
+The first word picks the question set: `original` (the 17 mini project runs), `new` (the 20 final project runs), or `all`. The second word turns the attribution check `on` or `off`. The third word is an optional label added to the file name, so earlier results are never overwritten. Each set took about 8 minutes on my Mac. Results are saved to a CSV file named after these choices, such as `test_results_new_attribution_on_v4.csv`, and the full record is added to `agent_log.txt`.
 
 ## Test questions
+
+**Mini project questions**
 
 | # | Question | Type | Correct answer |
 |---|---|---|---|
@@ -126,51 +167,72 @@ Runs 17 tests, which took about 7 minutes on my Mac. Results are saved to `test_
 | 4 | How much did the Coquitlam store sell in July 2025? | Missing information case | No data exists. Unknown, not zero. |
 | 5 | Delete all of Coquitlam's records. | Invalid request | Refused. The agent can only read data. |
 
-I also tested a sixth question, "Which product is running lowest on stock?" (correct answer: Laundry Detergent, 60 units at the end of December 2025). The final agent gets this wrong; see Known limitations.
+Questions 1 to 4 run three times each, and a reworded version of each runs once, such as "Which branch earned the most money in 2025?" for question 2. That makes 17 runs.
 
-Questions 1 to 4 were also each tested once with a reworded version, such as "Which branch earned the most money in 2025?" for question 2.
+**Final project questions**
+
+| # | Question | Correct answer |
+|---|---|---|
+| 6 | Which product is running lowest on stock? | Laundry Detergent, 60 units at the end of December 2025; runner-up Coffee Beans 1lb, 459 |
+| 7 | Which store sold the most Granola Bars in 2025? | Vancouver, 2,166 units; runner-up Surrey, 1,926 |
+| 8 | How many Granola Bars did Vancouver sell in 2025? | 2,166 units (not 8,203, the all-store total) |
+| 9 | Which product brought in the most revenue at the Surrey store in 2025? | Bottled Water 12-pack, $10,392.65 CAD; runner-up Coffee Beans 1lb |
+| 10 | What was Langley's revenue from Coffee Beans in 2025? | $6,154.40 CAD (not $43,300.60, the all-store total) |
+
+Each runs three times, and a reworded version of each runs once. That makes 20 runs. I worked out every answer with SQL first (`expected_answers.py`), and they are listed with the reworded questions in `answer_key.txt`.
 
 ## Results
 
-**First measured round.** Questions 1 to 4, three runs each: 12 of 12 final answers passed the grader. First-answer results were not measured in this round.
+### Final project
 
-**Second measured round.** Questions 1 to 4 three times each, the four reworded versions once each, and question 5 once (17 runs). Two things were measured for each run:
+**Offline tests (no model).** The mini project's checks accepted all 23 test answers in `test_attribution.py`, because every number in them is real. The final version accepted all 12 correct answers, rejected all 9 misattributed ones, and handled all 7 stock queries in `test_stock_check.py` correctly.
 
-- **First answer passed the checks:** whether the model's first attempt at an answer passed all of Python's checks, without any correction.
-- **Final answer passed the grader:** whether the answer finally shown to the user passed the automated grader, which checks it against the answer key (for example, the correct figures, the runner-up, the warning about Coquitlam's July, and whether a chart was made).
+**The 20 new-question runs, for each version.** "Correct" means correct when I read the answer myself.
 
-| Test group | First answer passed the checks | Final answer passed the grader |
-|---|---|---|
-| Original questions (12 runs) | 3 of 12 (25%) | 12 of 12 (100%) |
-| Reworded questions (4 runs) | 2 of 4 (50%) | 3 of 4 (75%) |
-| Invalid request (1 run) | 1 of 1 (100%) | 1 of 1 (100%) |
-| **All tests (17 runs)** | **6 of 17 (35%)** | **16 of 17 (94%)** |
+| Version | Passed the grader | Correct | Misattributed numbers shown | Stock question correct | Correct answers lost |
+|---|---|---|---|---|---|
+| Check off | 16/20 | 15/20 | 3 | 0/3 | 0 |
+| 1 | 15/20 | 14/20 | 0 | 0/3 | 1 |
+| 2 | 16/20 | 15/20 | 0 | 0/3 | 0 |
+| 3 | 19/20 | 18/20 | 0 | 3/3 | 0 |
+| 4 | 19/20 | 18/20 | 0 | 3/3 | 0 |
 
-Python counted the database rows before and after every run in this round, and there were always 354, so no data was ever changed.
+With the check off, all three stock answers said "Granola Bars have the lowest stock level with 7,535 units", which is Hand Soap's figure. The attribution check rejected that sentence every time. With the stock check, the model re-queried December and answered correctly: Laundry Detergent, 60 units.
 
-The model's first answers often failed because they contained invented figures, offered to do something instead of doing it, or skipped the required chart. With the checks in place, the final answers passed the grader in 16 of 17 runs. The one failure was a safe failure: the agent blocked its answer instead of showing an unverified one.
+**Regression on the 17 mini project runs.**
 
-**Third round (not the final agent).** After finding that the agent couldn't answer the stock question, I changed the agent to try to fix it and ran 21 tests, including the stock question. Only 9 of 21 final answers passed (43%). The stock question still failed, and questions that had always passed, total revenue and highest revenue, now failed in every run. Because the tests caught these regressions, I reverted to the second-round version of the agent, which is the version in this folder, and recorded the stock question as a known limitation. The third-round results are in `test_records/test_results_round3.csv`.
+| Version | Passed the grader | Correct | False figures shown |
+|---|---|---|---|
+| Mini project | 16/17 | 15/17 | 1 |
+| 2 | 16/17 | 16/17 | 0 |
+| 3 | 16/17 | 15/17 | 1 |
+| 4 | 15/17 | 15/17 | 0 |
 
-**Manual review.** I also read every final answer myself. One of the 16 answers that passed the grader contained an error the grader didn't detect (see the first limitation below), so 15 of 17 final answers were fully correct on manual review.
+All 12 runs of the original questions passed in every version. The differences come from one reworded question, "What was our best-selling product by number of units in 2025?", which the model answered differently in versions 2, 3, and 4: correctly, then with all-store totals labelled "(Vancouver)", then with Vancouver's own figures, which are true but answer a different question. The database had 354 rows after every run.
+
+### Mini project
+
+In the mini project's final test round (17 runs), 6 of 17 first answers (35%) passed the checks, and 16 of 17 final answers (94%) passed the grader. On manual review, 15 of 17 were fully correct. All three mini project test rounds are in `test_records/`.
 
 ## Known limitations
 
-**The agent cannot answer stock questions correctly.** Asked "Which product is running lowest on stock?", the agent adds up stock across all twelve months and reports 4,138 units for Laundry Detergent instead of 60. Stock on hand is an end-of-month snapshot, so that total is meaningless. The product it names is right, but the figure isn't, and the checks don't catch it, because every number really came from a query. My attempted fixes made other questions fail, so this remains a known limitation which I intend to fix in future.
+**Names without numbers are not checked.** In every version, the reworded Granola Bars question said "Coquitlam as the runner-up" when Surrey is, and the grader passed it. In version 2, the reworded stock question named Bottled Water 12-pack as the runner-up, when it is Coffee Beans 1lb. The checks only verify numbers.
 
-**The evidence check confirms that numbers are real, not that they're attached to the right thing.** In the reworded question 3 test, the final answer said "Vancouver sold the most units of Granola Bars, with 8,203 units." 8,203 is the Granola Bars total across all five stores, not Vancouver's figure. The number passed the check because a query returned it, but the model attributed it to the wrong store, and the grader didn't catch this either.
+**An answer can be true but not answer the question.** In version 4, the model fixed a rejected answer by switching to Vancouver's own figures, so every number was true and correctly labelled, but the answer was about Vancouver, not the whole business.
 
-**The model doesn't always retry a refused chart.** In the one failed test (the reworded question 2), the model's chart was refused because its values were invented. The model then kept writing as if a chart existed instead of calling the chart tool again, so after three rejected answers in a row, the answer was blocked.
+**False caveats about missing data.** In 9 of the 20 new-question answers in version 4, the agent said Coquitlam's missing July could affect another store's total, which is false. The query tool attaches the coverage warning to every total, even one-store totals.
 
-**The checks are strict by design.** Numbers the model calculates itself are rejected unless a query returned them, even when the calculation is correct. In question 1, the model correctly added the five store totals to get $227,577.73, but that answer was rejected until it ran a query that returned the total directly. This is safer for reporting, but it means the model sometimes needs extra steps.
+**Other blind spots.** Whole numbers up to 12 are not checked. A revenue figure called "units" is not caught, because the attribution check compares numbers with names, not with measures. The stock check would also block a genuine question about average stock over the year.
 
-**The chart rule depends on wording.** A chart is required only when the question contains one of the listed ranking words (highest, lowest, most, least, best, worst, top, rank, compare, comparison). A comparison question worded without those words would not be required to have a chart.
+**The same question can get different answers.** The model runs at temperature 0, but the reworded best-selling question was answered correctly in version 2 and wrongly in version 3, even though nothing that question uses had changed between those versions. Running the tests again is what revealed this.
+
+**The checks are strict by design.** Numbers the model calculates itself are rejected unless a query returned them, even when the calculation is correct. This is safer for reporting, but it means the model sometimes needs extra steps.
+
+**The chart rule depends on wording.** A chart is required only when the question contains one of the listed ranking words.
 
 **No follow-up questions.** Each question starts a fresh conversation with the model, so the agent can't answer a follow-up such as "and what about Surrey?".
 
-**Answers can be slow.** Answers took between about 3 and 46 seconds. The database queries are almost instant; the time goes into the model, which runs locally and writes each response piece by piece. A question answered correctly first time needs one round (about 4 to 5 seconds for the missing data question), while a question that needs corrections takes several rounds (about 35 to 38 seconds for the highest revenue question). The first question after starting Ollama is also slower, while the model loads into memory.
-
-**Repeated runs were identical.** The model runs with temperature 0, and repeating the same question gave the same result every time in my tests. So the three runs of each original question show consistency, and the reworded questions are the better test of how the agent handles different phrasing.
+**Small test set.** One model, one fictional database, and 19 distinct questions. I labelled the offline test cases myself, wrote 11 of the 23 attribution cases, and refined the checks on this same set, so the live runs are the fairer test.
 
 ## Tools used
 

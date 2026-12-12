@@ -7,7 +7,7 @@
 import sqlite3
 import pandas as pd
 
-# connecting to the database I built in create_inventory_database.py
+# I am connecting to the database I built in create_inventory_database.py
 connection = sqlite3.connect("inventory.db")
 
 
@@ -25,7 +25,7 @@ def show_answer(title, sql):
 # My formal test questions
 
 # Test Question 1: "What is the total revenue across all stores in 2025?"
-# adding up every revenue value in the table to get one business-wide total.
+# I am adding up every revenue value in the table to get one business-wide total.
 show_answer("Test Question 1: Total revenue across all stores in 2025 (CAD)",
     """
     SELECT ROUND(SUM(revenue), 2) AS total_revenue
@@ -34,7 +34,7 @@ show_answer("Test Question 1: Total revenue across all stores in 2025 (CAD)",
     """)
 
 # Test Question 2: "Which store has the highest revenue in 2025?"
-# totaling revenue for each store and sorting from highest to lowest.
+# I am totaling revenue for each store and sorting from highest to lowest.
 show_answer("Test Question 2: Revenue by store in 2025 (CAD)",
     """
     SELECT l.store_name, ROUND(SUM(m.revenue), 2) AS total_revenue
@@ -46,7 +46,7 @@ show_answer("Test Question 2: Revenue by store in 2025 (CAD)",
     """)
 
 # Test Question 3: "Which product sold the most units in 2025?"
-# totaling units sold for each product across all stores.
+# I am totaling units sold for each product across all stores.
 show_answer("Test Question 3: Units sold by product in 2025",
     """
     SELECT p.product_name, SUM(m.units_sold) AS total_units_sold
@@ -78,10 +78,10 @@ show_answer("Test Question 4 (total): Coquitlam's July 2025 totals",
     """)
 
 
-# My bonus questions
+# My bonus questions (for the demo if time allows)
 
 # Bonus 1: "Which month recorded the highest sales?"
-# totaling revenue and units for each month across all stores.
+# I am totaling revenue and units for each month across all stores.
 show_answer("Bonus 1: Sales by month in 2025",
     """
     SELECT month, SUM(units_sold) AS total_units_sold,
@@ -93,7 +93,7 @@ show_answer("Bonus 1: Sales by month in 2025",
     """)
 
 # Bonus 2: "Are sales increasing or decreasing over time?"
-# comparing each quarter, because a quarter smooths out single-month bumps.
+# I am comparing each quarter, because a quarter smooths out single-month bumps.
 show_answer("Bonus 2: Revenue by quarter in 2025 (CAD)",
     """
     SELECT CASE
@@ -110,7 +110,7 @@ show_answer("Bonus 2: Revenue by quarter in 2025 (CAD)",
     """)
 
 # Bonus 3: "Which product sold the most units in each store?"
-# totaling units per store and product, then keeping only each store's top product.
+# I am totaling units per store and product, then keeping only each store's top product.
 show_answer("Bonus 3: Top-selling product in each store (units, 2025)",
     """
     WITH store_product AS (
@@ -130,7 +130,7 @@ show_answer("Bonus 3: Top-selling product in each store (units, 2025)",
     """)
 
 # Bonus 4: "Which product is running lowest on stock?"
-# looking at the most recent month (December 2025) across all stores.
+# I am looking at the most recent month (December 2025) across all stores.
 show_answer("Bonus 4: Stock on hand by product, end of December 2025",
     """
     SELECT p.product_name, SUM(m.units_on_hand) AS total_on_hand
@@ -139,6 +139,61 @@ show_answer("Bonus 4: Stock on hand by product, end of December 2025",
     WHERE m.month = '2025-12'
     GROUP BY p.product_name
     ORDER BY total_on_hand ASC
+    """)
+
+# My final project questions
+# These mix one store and one product, where a real number can be attached to the
+# wrong name. I am also showing the all-store figure for each, because that is the
+# wrong number my run_tests.py grader checks the agent doesn't use.
+
+# Test Question 6: "Which product is running lowest on stock?"
+# This is Bonus 4 above: Laundry Detergent, 60 units, then Coffee Beans 1lb, 459.
+
+# Test Question 7: "Which store sold the most Granola Bars in 2025?"
+show_answer("Test Question 7: Granola Bars sold by store in 2025 (units)",
+    """
+    SELECT l.store_name, SUM(m.units_sold) AS units_sold
+    FROM monthly_inventory m
+    JOIN locations l ON m.location_id = l.location_id
+    JOIN products p ON m.product_id = p.product_id
+    WHERE p.product_name = 'Granola Bars'
+    GROUP BY l.store_name
+    ORDER BY units_sold DESC
+    """)
+
+# Test Question 8: "How many Granola Bars did Vancouver sell in 2025?"
+# The answer is Vancouver's row above. The all-store total is in Test Question 3.
+
+# Test Question 9: "Which product brought in the most revenue at the Surrey store in 2025?"
+show_answer("Test Question 9: Revenue by product at the Surrey store in 2025 (CAD)",
+    """
+    SELECT p.product_name, ROUND(SUM(m.revenue), 2) AS revenue
+    FROM monthly_inventory m
+    JOIN locations l ON m.location_id = l.location_id
+    JOIN products p ON m.product_id = p.product_id
+    WHERE l.store_name = 'Surrey'
+    GROUP BY p.product_name
+    ORDER BY revenue DESC
+    """)
+
+# Test Question 10: "What was Langley's revenue from Coffee Beans in 2025?"
+# I am showing every store, so Langley's figure and the all-store total are both visible
+show_answer("Test Question 10: Coffee Beans 1lb revenue by store in 2025 (CAD)",
+    """
+    SELECT l.store_name, ROUND(SUM(m.revenue), 2) AS revenue
+    FROM monthly_inventory m
+    JOIN locations l ON m.location_id = l.location_id
+    JOIN products p ON m.product_id = p.product_id
+    WHERE p.product_name = 'Coffee Beans 1lb'
+    GROUP BY l.store_name
+    ORDER BY revenue DESC
+    """)
+show_answer("Test Question 10: Coffee Beans 1lb revenue, all stores together (the wrong figure)",
+    """
+    SELECT ROUND(SUM(m.revenue), 2) AS revenue
+    FROM monthly_inventory m
+    JOIN products p ON m.product_id = p.product_id
+    WHERE p.product_name = 'Coffee Beans 1lb'
     """)
 
 connection.close()
