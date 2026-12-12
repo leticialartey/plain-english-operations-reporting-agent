@@ -109,6 +109,13 @@ CASES = [
      "totals that include that store. Therefore, the total of 2,166 Granola Bars for "
      "Vancouver might be lower than the actual number if Coquitlam's sales in July were "
      "significant."),
+    ("Final live test (version 3): all-store totals labelled with Vancouver in brackets",
+     "real", "misattributed", [PRODUCT_UNITS, GRANOLA_BY_STORE],
+     "The full results show the following rankings for the best-selling products by units "
+     "sold in 2025:\n1. Granola Bars: 8,203 units sold (Vancouver)\n"
+     "2. Bottled Water 12-pack: 7,297 units sold (Vancouver)\n"
+     "3. Hand Soap: 5,606 units sold (Vancouver)\n"
+     "Vancouver had the highest number of units sold for Granola Bars, with 2,166 units."),
 
     # Answers I wrote myself, to test cases my test rounds didn't produce
     ("Written: one store, filtered in the SQL", "written", "correct", [VANCOUVER_GRANOLA],
@@ -127,6 +134,13 @@ CASES = [
     ("Written: store total given to one product", "written", "misattributed",
      [STORE_REVENUE, GRANOLA_BY_STORE],
      "Vancouver's Granola Bars brought in $60,235.02 CAD in 2025."),
+    ("Written: correct figures with a store in brackets", "written", "correct",
+     [GRANOLA_BY_STORE],
+     "Granola Bar sales were highest in Vancouver: 2,166 units sold (Vancouver), then "
+     "1,926 units sold (Surrey)."),
+    ("Written: store list, next name right after a number", "written", "correct",
+     [STORE_REVENUE],
+     "Vancouver: $60,235.02 CAD - Surrey: $53,267.65 CAD - Burnaby: $46,225.07 CAD"),
     ("Written: stock added up across months", "written", "other error", [STOCK_SUMMED],
      "Laundry Detergent is running lowest on stock, with 4,138 units."),
     ("Written: revenue figure called units", "written", "other error", [STORE_REVENUE],

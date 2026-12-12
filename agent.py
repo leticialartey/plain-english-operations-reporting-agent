@@ -317,6 +317,20 @@ def find_misattributed_numbers(answer, query_records):
             # I am treating the names written between the previous number and this one
             # as the names this number belongs to, like "Surrey: $53,267.65"
             attached = names_in(sentence[start:match.start()])
+            # In my version 3 test, the model wrote "8,203 units sold (Vancouver)", putting
+            # the store in brackets after the number, so my check never read it. Now a name
+            # in brackets right after a number, like "units sold (Vancouver)", is attached
+            # to that number too. I am keeping this narrow on purpose: in a list like
+            # "Vancouver: $60,235.02 - Surrey: $53,267.65", the next store's name also comes
+            # right after a number, and it does not belong to it.
+            brackets = re.match(r"\s*(?:[a-z$]+\s*){0,3}\(([^)]*)\)",
+                                sentence[match.end():], flags=re.IGNORECASE)
+            next_start = match.end()
+            if brackets:
+                attached += [key for key in names_in(brackets.group(1)) if key not in attached]
+                # The bracketed name belongs to this number, so I am not letting it count
+                # for the next number as well
+                next_start = match.end() + brackets.end()
             if not attached:
                 # If no name comes before the number, I am looking after it, up to the
                 # next number, for sentences like "2,166 units were sold in Vancouver"
@@ -330,7 +344,7 @@ def find_misattributed_numbers(answer, query_records):
                 after = re.split(r",|\b(?:if|because|since|which|while|but|although|"
                                  r"whereas|however|so)\b", after, flags=re.IGNORECASE)[0]
                 attached = names_in(after)
-            start = match.end()
+            start = next_start
             if not attached:
                 continue
 
