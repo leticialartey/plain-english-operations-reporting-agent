@@ -1,6 +1,6 @@
 # Plain-English Operations Reporting Agent
 
-An AI agent that answers everyday business questions about a fictional retail company's sales and inventory. A manager with no technical background types a question such as "Which store has the highest revenue in 2025?", and the agent looks up the numbers in a database, makes a chart when the question asks for a ranking or comparison, and explains the answer in plain English.
+An AI agent that answers everyday business questions for non-technical managers. This version is about a fictional retail company's sales and inventory. A manager with no technical background types a question such as "Which store has the highest revenue in 2025?", and the agent looks up the numbers in a database, makes a chart when the question asks for a ranking or comparison, and explains the answer in plain English.
 
 The agent is designed so that every figure in an answer comes from a tool result, is attached to the right store or product, and is not a stock figure added up across months. Python checks all of this before any answer is shown. If the data needed to answer a question doesn't exist, the agent is instructed to say so instead of guessing, and it did so in every test.
 
@@ -10,7 +10,7 @@ This project was built in two stages for CSYE 7374 Introduction to Agentic AI at
 
 My mini project showed two problems that its checks could not catch:
 
-1. **A real number attached to the wrong store.** One answer said "Vancouver sold the most units of Granola Bars, with 8,203 units." 8,203 is the total for all five stores; Vancouver sold 2,166. It passed because the number really came from a query.
+1. **A correct number attached to the wrong store.** One answer said "Vancouver sold the most units of Granola Bars, with 8,203 units." 8,203 is the total for all five stores; Vancouver sold 2,166. It passed because the number really came from a query.
 2. **Stock added up across months.** Asked "Which product is running lowest on stock?", the agent added up 12 monthly stock counts and reported 4,138 units of Laundry Detergent. The real stock at the end of December is 60.
 
 For the final project, I added two Python checks, built and tested in four versions:
@@ -22,7 +22,7 @@ For the final project, I added two Python checks, built and tested in four versi
 | 3 | Stock check added | "Which product is running lowest on stock?" was wrong in every earlier run |
 | 4 | A name in brackets right after a number, like "8,203 units (Vancouver)", is attached to that number | Version 3 accepted that answer, because it never read brackets |
 
-I also added 10 new test questions that mix one store with one product, two offline test files that test the checks without the model, and a way to run the test suite with the attribution check on or off.
+I also added 10 new test questions that mix one store with one product, two offline test files that test the checks without the model, a way to run the test suite with the attribution check on or off, and a simple web page so managers can ask questions without using a terminal.
 
 ## How it works
 
@@ -80,6 +80,7 @@ All data is invented. No real business, customer, or personal records are used.
 | `inventory_database.xlsx` | An Excel copy of the database. Its Answer Check sheet recalculates the answers to test questions 1 to 4 and bonus questions 1, 2, and 4 with formulas, as an independent check on the SQL. |
 | `tools.py` | The three tools, and the stock check on queries. Run it directly to test the tools on their own, without the model. |
 | `agent.py` | The agent: instructions to the model, the decision loop, and all the answer checks, including the attribution and stock checks. Run it to ask questions. |
+| `app.py` | Final project. A simple web page for asking the agent questions in a browser, with each answer's steps available on request. |
 | `run_tests.py` | Runs the test questions automatically, grades each answer against the answer key, and measures accuracy. It can run the original or the new questions, with the attribution check on or off. |
 | `test_attribution.py` | Final project. Tests the attribution check on 23 labelled answers, with no model involved. |
 | `test_stock_check.py` | Final project. Tests the stock check on 7 queries, with no model involved. |
@@ -101,7 +102,7 @@ These steps are for macOS. I built and tested the project on a MacBook Pro with 
 ollama pull qwen2.5:7b
 ```
 
-4. Install the Python packages listed in `requirements.txt` (with Anaconda, pandas and Matplotlib are already installed, so this adds the Ollama library):
+4. Install the Python packages listed in `requirements.txt` (with Anaconda, pandas and Matplotlib are already installed, so this adds the Ollama library and Streamlit):
 
 ```bash
 pip install -r requirements.txt
@@ -144,6 +145,22 @@ python agent.py
 ```
 
 Type a question and press Enter. Type `quit` to stop. In my final tests, answers took between about 2 and 60 seconds.
+
+**Or ask in the web page**
+
+The web page does the same job as `agent.py`, but in a browser, so you don't need to type in the terminal. It uses the same `ask_agent` function, so every answer goes through the same checks.
+
+*To start it:* make sure the Ollama app is open, then run this from the project folder:
+
+```bash
+streamlit run app.py
+```
+
+The page opens in your browser by itself. If it doesn't, copy the `Local URL` that the terminal shows (usually `http://localhost:8501`) into your browser.
+
+*To use it:* type a question in the box, or copy one from the list of example questions at the top of the page, and click **Ask**. An answer can take up to about a minute. The answer appears on the page, with its chart if the question compares things. To see how the answer was produced, click **Show how this answer was produced**. This opens every step from the log: what the model asked for, what Python did, what came back, and which answers the checks rejected or accepted, with each kind of step in its own colour.
+
+*To stop it:* click in the terminal window and press Control and C. Do this in the terminal, not in the browser, because in the browser that shortcut opens Streamlit's "clear cache" box. Closing the browser tab alone does not stop the page.
 
 **5. Run the test suite**
 
@@ -218,7 +235,7 @@ In the mini project's final test round (17 runs), 6 of 17 first answers (35%) pa
 
 **Names without numbers are not checked.** In every version, the reworded Granola Bars question said "Coquitlam as the runner-up" when Surrey is, and the grader passed it. In version 2, the reworded stock question named Bottled Water 12-pack as the runner-up, when it is Coffee Beans 1lb. The checks only verify numbers.
 
-**An answer can be true but not answer the question.** In version 4, the model fixed a rejected answer by switching to Vancouver's own figures, so every number was true and correctly labelled, but the answer was about Vancouver, not the whole business.
+**An answer can be true but not answer the question.** In version 4, after the attribution check rejected two answers to the reworded best-selling question, the model's final answer listed Vancouver's own figures. Every number was true and correctly labelled, but the answer was about Vancouver, not the whole business.
 
 **False caveats about missing data.** In 9 of the 20 new-question answers in version 4, the agent said Coquitlam's missing July could affect another store's total, which is false. The query tool attaches the coverage warning to every total, even one-store totals.
 
@@ -236,4 +253,4 @@ In the mini project's final test round (17 runs), 6 of 17 first answers (35%) pa
 
 ## Tools used
 
-Python 3.14 (Anaconda), SQLite, pandas, Matplotlib, Ollama 0.34, the `ollama` Python library 0.6, and Qwen 2.5 7B. All are free and run locally.
+Python 3.14 (Anaconda), SQLite, pandas, Matplotlib, Streamlit, Ollama 0.34, the `ollama` Python library 0.6, and Qwen 2.5 7B. All are free and run locally.

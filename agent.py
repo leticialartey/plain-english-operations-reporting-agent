@@ -518,7 +518,7 @@ def ask_agent(question):
             if corrections > MAX_CORRECTIONS:
                 LAST_RUN_STATS["blocked"] = True
                 # The model kept failing my checks without making progress, so I am blocking
-                # the answer rather than showing the user numbers that might be invented
+                # the answer, so the user is never shown numbers that might be invented
                 log(f"\n[Check] The answer failed {corrections} times in a row with no "
                       "new tool calls. Answer blocked.")
                 return ("I wasn't able to produce an answer that is fully supported by "

@@ -1,9 +1,10 @@
 # test_stock_check.py
 # In this file, I am testing my new stock check on its own, without the model.
 # Stock (units_on_hand) is a snapshot at the end of each month, so adding it up or
-# averaging it across months doesn't show how much stock there is. In every one of my
-# test runs, the model answered the stock question this way, with 4,138 units of
-# Laundry Detergent. The real stock at the end of December 2025 is 60.
+# averaging it across months doesn't show how much stock there is. In every test run
+# before this check, the model answered "Which product is running lowest on stock?"
+# this way, with 4,138 units of Laundry Detergent. The real stock at the end of
+# December 2025 is 60.
 # Each case below is a real or realistic query, with whether it should be flagged.
 # The first three are queries the model actually wrote in my test runs.
 

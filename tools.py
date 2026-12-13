@@ -35,9 +35,10 @@ LATEST_MONTH = find_latest_month()
 def adds_stock_across_months(sql):
     # I added this for my final project. units_on_hand is the stock left at the end of
     # each month, like a snapshot. Adding it up (or averaging it) across months doesn't give
-    # how much stock there is. In every test, the model answered the stock question with
-    # 4,138 units of Laundry Detergent, which is 12 months of snapshots added together.
-    # The real stock at the end of December is 60.
+    # how much stock there is. In every test before this check, the model answered
+    # "Which product is running lowest on stock?" with 4,138 units of Laundry Detergent,
+    # which is 12 months of snapshots added together. The real stock at the end of
+    # December is 60.
     # I am flagging a query when it adds up or averages units_on_hand without picking
     # one month, and without keeping each month separate with GROUP BY month.
     lowered = sql.lower()

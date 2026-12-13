@@ -6,8 +6,10 @@
 #   2. Does my new attribution check let it through?
 # Because no model is involved, this test gives the same result every time.
 #
-# Most answers are real final answers from my mini project test rounds (round 1 to 3).
-# I wrote the rest myself, to test cases my test rounds didn't produce.
+# 12 of the 23 answers are real answers from my test runs: 9 from my mini project
+# test rounds (round 1 to 3) and 3 from my final project live tests. Some are shortened
+# to the sentences that matter. I wrote the other 11 myself, to test cases my test runs
+# didn't produce.
 # I labelled every case myself by checking it against my answer key:
 #   "correct"        the answer is right, so the check should accept it
 #   "misattributed"  a real number is attached to the wrong store or product, so the

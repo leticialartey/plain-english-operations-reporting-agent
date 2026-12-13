@@ -10,6 +10,7 @@ Round 3: lowest stock,real,misattributed,accepted,rejected,"59 is only the figur
 Round 3: least stock (reworded),real,misattributed,accepted,rejected,"182 is only the figure for Vancouver, which your answer does not mention"
 "Final live test: lowest stock, Granola Bars given Hand Soap's figure",real,misattributed,accepted,rejected,"7,535 is not in the same result row as Granola Bars"
 "Final live test: Vancouver Granola Bars, with a caveat naming Coquitlam",real,correct,accepted,accepted,
+Final live test (version 3): all-store totals labelled with Vancouver in brackets,real,misattributed,accepted,rejected,"8,203 is not in the same result row as Granola Bars and Vancouver; 7,297 is not in the same result row as Bottled Water 12-pack and Vancouver; 5,606 is not in the same result row as Hand Soap and Vancouver"
 "Written: one store, filtered in the SQL",written,correct,accepted,accepted,
 "Written: one product, broken down by store",written,correct,accepted,accepted,
 Written: name after the number,written,correct,accepted,accepted,
@@ -17,5 +18,7 @@ Written: wrong store for a revenue figure,written,misattributed,accepted,rejecte
 Written: wrong product for a units figure,written,misattributed,accepted,rejected,"8,203 is not in the same result row as Bottled Water 12-pack"
 "Written: name after the number, wrong store",written,misattributed,accepted,rejected,"8,203 is not in the same result row as Vancouver and Granola Bars"
 Written: store total given to one product,written,misattributed,accepted,rejected,"60,235.02 is not in the same result row as Vancouver and Granola Bars"
+Written: correct figures with a store in brackets,written,correct,accepted,accepted,
+"Written: store list, next name right after a number",written,correct,accepted,accepted,
 Written: stock added up across months,written,other error,accepted,accepted,
 Written: revenue figure called units,written,other error,accepted,accepted,
