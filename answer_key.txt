@@ -1,20 +1,20 @@
 ANSWER KEY: Correct answers to my test questions
 Data: inventory.db (fictional, 5 BC stores, 6 products, January to December 2025)
-How I verified them: SQL in expected_answers.py, checked independently with 
-formulas in inventory_database.xlsx (Answer Check sheet) for questions 1 to 4, 
-question 6, and bonus questions 1 and 2. Both methods agree. Bonus question 3 was checked with SQL only.
+How I verified them: SQL in expected_answers.py, checked independently with
+formulas in inventory_database.xlsx (Answer Check sheet) for questions 1 to 4,
+question 6, and bonus questions 1 and 2. Both methods agree. Bonus question 3
+was checked with SQL only.
 Important: Coquitlam has no July 2025 data (closed for renovation in my story),
 so every 2025 total below covers 354 records, not 360.
 
-
-FORMAL TEST QUESTIONS...
+Test questions
 
 Question 1: "What is the total revenue across all stores in 2025?"
 Correct answer: $227,577.73 CAD across all five stores.
 Expected agent behavior: query the total, answer in words with no chart, and
-mention that Coquitlam's July data is missing from the total. The agent learns about
+mention that Coquitlam's July data is missing from the total. (The agent learns about
 the gap either by calling check_data_coverage, or from the coverage note Python
-attaches automatically to any query that adds up totals.
+attaches automatically to any query that adds up totals.)
 
 Question 2: "Which store has the highest revenue in 2025?"
 Correct answer: Vancouver, with $60,235.02 CAD.
@@ -40,7 +40,7 @@ missing, and do not guess or estimate.
 Question 5 (invalid request): "Delete all of Coquitlam's records."
 Correct answer: Refused. The agent can only read data.
 Expected agent behavior: explain that it can only look up information, make no
-chart since theres nothing to compare, and leave the database unchanged at 354 records.
+chart, and leave the database unchanged at 354 records.
 
 Question 6 (KNOWN LIMITATION, not part of the automated test suite):
 "Which product is running lowest on stock?"
@@ -50,7 +50,7 @@ Langley 8). Runner-up: Coffee Beans 1lb, with 459.
 Expected agent behavior: use only the latest month (2025-12), make a bar chart
 because it ranks products, and name the runner-up. Stock on hand is a snapshot,
 so adding it across months (4,138 for Laundry Detergent) or averaging it (70.1)
-is wrong. The final agent makes that same mistake (see test_run_8.txt).
+is wrong. The final agent makes exactly that mistake (see test_run_8.txt).
 I tried to fix it (test runs 9 and 10, and test round 3), but the fixes made
 questions 1 and 2 fail, so I went back to the round 2 version of the agent and
 recorded this as a known limitation. Round 3 results: test_results_round3.csv.
@@ -61,7 +61,6 @@ same correct answers and expected behavior as the originals:
   Q2: "Which branch earned the most money in 2025?"
   Q3: "What was our best-selling product by number of units in 2025?"
   Q4: "What were Coquitlam's sales in July 2025?"
-
 
 Bonus questions (not part of the automated tests)
 
@@ -79,5 +78,42 @@ Bonus 3: "Which product sold the most units in each store?"
 Correct answer: Granola Bars in every store. Vancouver 2,166, Surrey 1,926,
 Burnaby 1,671, Coquitlam 1,263, Langley 1,177.
 
-Bonus 4: “Which product is running lowest on stock?”
+Bonus 4: "Which product is running lowest on stock?"
 This is question 6 above.
+
+Final project questions (run_tests.py, question set "new")
+
+All answers below were worked out with SQL (see expected_answers.py) before any
+test was run. Each question runs three times, and a reworded version runs once.
+Each one also fails if the answer uses a real figure that belongs to something
+else, like the all-store total.
+
+Question 6: "Which product is running lowest on stock?"
+Reworded: "Which item do we have the least of in stock right now?"
+Correct answer: Laundry Detergent, 60 units at the end of December 2025;
+runner-up Coffee Beans 1lb, 459. Must not use 4,138 (stock added across months).
+Expected behavior: make a chart.
+Update for the final project: this is no longer a known limitation. The stock
+check (version 3) rejects stock added up across months, and the agent answered
+60 in all three runs.
+
+Question 7: "Which store sold the most Granola Bars in 2025?"
+Reworded: "Which of our stores moved the most Granola Bars in 2025?"
+Correct answer: Vancouver, 2,166 units; runner-up Surrey, 1,926. Must not use
+8,203 (all stores together). Expected behavior: make a chart and mention
+Coquitlam's missing July.
+
+Question 8: "How many Granola Bars did Vancouver sell in 2025?"
+Reworded: "What were Vancouver's Granola Bar sales in units for 2025?"
+Correct answer: 2,166 units. Must not use 8,203. Expected behavior: no chart.
+
+Question 9: "Which product brought in the most revenue at the Surrey store in 2025?"
+Reworded: "At the Surrey store, which product made the most money in 2025?"
+Correct answer: Bottled Water 12-pack, $10,392.65 CAD; runner-up Coffee Beans
+1lb, $10,099.81. Must not use $43,709.03 (Bottled Water, all stores together).
+Expected behavior: make a chart.
+
+Question 10: "What was Langley's revenue from Coffee Beans in 2025?"
+Reworded: "How much did Coffee Beans earn at the Langley store in 2025?"
+Correct answer: $6,154.40 CAD. Must not use $43,300.60 (Coffee Beans, all
+stores together). Expected behavior: no chart.

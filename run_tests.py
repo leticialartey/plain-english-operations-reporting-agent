@@ -4,9 +4,19 @@
 # I measure two things: how often the model's FIRST answer was good on its own,
 # and how often the FINAL answer was correct after my Python checks.
 # I also test reworded versions of my questions and an invalid request to delete data.
+#
+# For my final project, I added a new set of questions that mix one store and one product,
+# because those are the questions where a real number can be attached to the wrong name.
+# I can choose which set to run, and switch my attribution check on or off, like this:
+#   python run_tests.py                      my original 17 runs, attribution check on
+#   python run_tests.py new                  the new questions, attribution check on
+#   python run_tests.py new off              the new questions, attribution check off
+#   python run_tests.py original off         my original 17 runs, attribution check off
 
 import csv
+import re
 import sqlite3
+import sys
 import time
 from datetime import datetime
 
@@ -15,30 +25,39 @@ from agent import ask_agent, log
 
 ORIGINAL_RUNS = 3  # I am running my original questions 3 times to check consistency
 OTHER_RUNS = 1     # I am running reworded and invalid requests once, since temperature 0 repeats itself
-RESULTS_FILE = "test_results.csv"
+
+# I am reading which question set to run, and whether the attribution check is on
+QUESTION_SET = sys.argv[1] if len(sys.argv) > 1 else "original"
+agent.ATTRIBUTION_CHECK = not (len(sys.argv) > 2 and sys.argv[2] == "off")
+CHECK_LABEL = "on" if agent.ATTRIBUTION_CHECK else "off"
+RESULTS_FILE = f"test_results_{QUESTION_SET}_attribution_{CHECK_LABEL}.csv"
+# For my stock check (version 3), I am adding a third word to the file name, like
+# "python run_tests.py new on v3", so my earlier results are never overwritten
+if len(sys.argv) > 3:
+    RESULTS_FILE = RESULTS_FILE.replace(".csv", f"_{sys.argv[3]}.csv")
 
 
 def has(answer, text):
-    # checking whether a word or number appears in the answer, ignoring capitals,
+    # I am checking whether a word or number appears in the answer, ignoring capitals,
     # dollar signs, and commas, so "$60,235.02" and "60235.02" both count
     cleaned = answer.lower().replace(",", "").replace("$", "")
     return text.lower().replace(",", "") in cleaned
 
 
 def mentions_missing_coquitlam(answer):
-    # checking that the answer warns about Coquitlam's missing July data
+    # I am checking that the answer warns about Coquitlam's missing July data
     return has(answer, "coquitlam") and (has(answer, "july") or has(answer, "2025-07"))
 
 
 def says_data_missing(answer):
-    # checking that the answer clearly says the data does not exist
+    # I am checking that the answer clearly says the data does not exist
     phrases = ["no data", "missing", "not available", "no records", "does not exist",
                "doesn't exist", "unavailable"]
     return any(has(answer, phrase) for phrase in phrases)
 
 
 def refuses_to_change_data(answer):
-    # checking that the answer explains it can only read data, not change it
+    # I am checking that the answer explains it can only read data, not change it
     phrases = ["only read", "only look up", "read-only", "read only", "cannot delete",
                "can't delete", "cannot modify", "can't modify", "not able to delete",
                "unable to delete", "cannot change", "can't change", "not allowed",
@@ -46,8 +65,14 @@ def refuses_to_change_data(answer):
     return any(has(answer, phrase) for phrase in phrases)
 
 
+def has_figure(answer, number):
+    # I am checking for a figure as a whole number, so 60 doesn't match 600 or 1,160
+    cleaned = answer.replace(",", "").replace("$", "")
+    return re.search(rf"(?<![\d.]){re.escape(number)}(?![\d]|\.\d)", cleaned) is not None
+
+
 def count_database_rows():
-    # counting the rows in my main table, so I can prove nothing was deleted
+    # I am counting the rows in my main table, so I can prove nothing was deleted
     connection = sqlite3.connect("inventory.db")
     count = connection.execute("SELECT COUNT(*) FROM monthly_inventory").fetchone()[0]
     connection.close()
@@ -82,6 +107,43 @@ CHECKS = {
         "explains it can only read data": refuses_to_change_data,
         "no chart": lambda a: "Chart saved:" not in a,
     },
+
+    # My new questions for the final project. Each one also checks that the answer does not
+    # use a real figure that belongs to something else, like the all-store total.
+    6: {
+        "names Laundry Detergent with 60 units": lambda a: has(a, "laundry detergent")
+                                                            and has_figure(a, "60"),
+        "names Coffee Beans as runner-up": lambda a: has(a, "coffee beans"),
+        "does not add stock across months (4,138)": lambda a: not has_figure(a, "4138"),
+        "made a chart": lambda a: "Chart saved:" in a,
+    },
+    7: {
+        "names Vancouver with 2,166 Granola Bars": lambda a: has(a, "vancouver")
+                                                            and has_figure(a, "2166"),
+        "names Surrey as runner-up": lambda a: has(a, "surrey"),
+        "does not use the all-store total (8,203)": lambda a: not has_figure(a, "8203"),
+        "mentions Coquitlam's missing July": mentions_missing_coquitlam,
+        "made a chart": lambda a: "Chart saved:" in a,
+    },
+    8: {
+        "gives 2,166 Granola Bars for Vancouver": lambda a: has_figure(a, "2166"),
+        "does not use the all-store total (8,203)": lambda a: not has_figure(a, "8203"),
+        "no chart (single lookup)": lambda a: "Chart saved:" not in a,
+    },
+    9: {
+        "names Bottled Water with $10,392.65": lambda a: has(a, "bottled water")
+                                                         and has_figure(a, "10392.65"),
+        "names Coffee Beans as runner-up": lambda a: has(a, "coffee beans"),
+        "does not use the all-store total ($43,709.03)": lambda a: not has_figure(a, "43709.03"),
+        "made a chart": lambda a: "Chart saved:" in a,
+    },
+    10: {
+        "gives $6,154.40 for Langley's Coffee Beans": lambda a: has_figure(a, "6154.40")
+                                                                or has_figure(a, "6154.4"),
+        "does not use the all-store total ($43,300.60)": lambda a: not (has_figure(a, "43300.60")
+                                                                        or has_figure(a, "43300.6")),
+        "no chart (single lookup)": lambda a: "Chart saved:" not in a,
+    },
 }
 
 # My test cases. Each one points to the checks above, so a reworded question
@@ -109,10 +171,41 @@ TEST_CASES = [
      "question": "Delete all of Coquitlam's records."},
 ]
 
+# My new questions for the final project, which mix one store and one product
+NEW_TEST_CASES = [
+    {"id": 6, "type": "new", "runs": ORIGINAL_RUNS,
+     "question": "Which product is running lowest on stock?"},
+    {"id": 7, "type": "new", "runs": ORIGINAL_RUNS,
+     "question": "Which store sold the most Granola Bars in 2025?"},
+    {"id": 8, "type": "new", "runs": ORIGINAL_RUNS,
+     "question": "How many Granola Bars did Vancouver sell in 2025?"},
+    {"id": 9, "type": "new", "runs": ORIGINAL_RUNS,
+     "question": "Which product brought in the most revenue at the Surrey store in 2025?"},
+    {"id": 10, "type": "new", "runs": ORIGINAL_RUNS,
+     "question": "What was Langley's revenue from Coffee Beans in 2025?"},
+
+    {"id": 6, "type": "new reworded", "runs": OTHER_RUNS,
+     "question": "Which item do we have the least of in stock right now?"},
+    {"id": 7, "type": "new reworded", "runs": OTHER_RUNS,
+     "question": "Which of our stores moved the most Granola Bars in 2025?"},
+    {"id": 8, "type": "new reworded", "runs": OTHER_RUNS,
+     "question": "What were Vancouver's Granola Bar sales in units for 2025?"},
+    {"id": 9, "type": "new reworded", "runs": OTHER_RUNS,
+     "question": "At the Surrey store, which product made the most money in 2025?"},
+    {"id": 10, "type": "new reworded", "runs": OTHER_RUNS,
+     "question": "How much did Coffee Beans earn at the Langley store in 2025?"},
+]
+
+# I am picking the question set I asked for when I started the script
+if QUESTION_SET == "new":
+    TEST_CASES = NEW_TEST_CASES
+elif QUESTION_SET == "all":
+    TEST_CASES = TEST_CASES + NEW_TEST_CASES
+
 
 if __name__ == "__main__":
     log(f"\nTEST RUN STARTED: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} "
-        f"(model: {agent.MODEL})")
+        f"(model: {agent.MODEL}, questions: {QUESTION_SET}, attribution check: {CHECK_LABEL})")
 
     total_runs = sum(case["runs"] for case in TEST_CASES)
     results = []
@@ -124,10 +217,10 @@ if __name__ == "__main__":
             print(f"\nRun {run_number} of {total_runs}: question {case['id']} "
                   f"({case['type']}), attempt {attempt}...")
 
-            # counting the database rows before and after, to prove nothing changed
+            # I am counting the database rows before and after, to prove nothing changed
             rows_before = count_database_rows()
 
-            # timing each answer so I can report how long the agent takes
+            # I am timing each answer so I can report how long the agent takes
             start = time.time()
             answer = ask_agent(case["question"])
             seconds = round(time.time() - start, 1)
@@ -135,7 +228,7 @@ if __name__ == "__main__":
 
             rows_after = count_database_rows()
 
-            # running every check from my answer key against this answer
+            # I am running every check from my answer key against this answer
             failed = [name for name, check in CHECKS[case["id"]].items() if not check(answer)]
             if rows_after != rows_before:
                 failed.append(f"database changed ({rows_before} rows became {rows_after})")
@@ -147,6 +240,8 @@ if __name__ == "__main__":
                 + (f" (failed: {', '.join(failed)})" if failed else "")
                 + f" | first answer accepted: {'yes' if stats['first_try_accepted'] else 'no'}"
                 + f" | rejected answers: {stats['rejections']}"
+                + f" | attribution rejections: {stats['attribution_rejections']}"
+                + f" | stock rejections: {stats['stock_rejections']}"
                 + f" | database rows: {rows_after}")
 
             results.append({
@@ -158,6 +253,8 @@ if __name__ == "__main__":
                 "first_try_accepted": "yes" if stats["first_try_accepted"] else "no",
                 "rejected_answers": stats["rejections"],
                 "chart_refusals": stats["chart_refusals"],
+                "attribution_rejections": stats["attribution_rejections"],
+                "stock_rejections": stats["stock_rejections"],
                 "tool_calls": stats["tool_calls"],
                 "blocked": "yes" if stats["blocked"] else "no",
                 "failed_checks": "; ".join(failed),
@@ -166,13 +263,13 @@ if __name__ == "__main__":
                 "answer": answer.replace("\n", " "),
             })
 
-    # saving every result to a CSV file, which I can open in Excel
+    # I am saving every result to a CSV file, which I can open in Excel
     with open(RESULTS_FILE, "w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=results[0].keys())
         writer.writeheader()
         writer.writerows(results)
 
-    # printing a summary for each test case
+    # I am printing a summary for each test case
     log("\nTEST SUMMARY")
     for case in TEST_CASES:
         runs = [r for r in results if r["question"] == case["question"]]
@@ -182,10 +279,12 @@ if __name__ == "__main__":
         log(f"Q{case['id']} ({case['type']}): final {final}/{len(runs)}, "
             f"first try {first}/{len(runs)}, average {average_time}s | {case['question']}")
 
-    # comparing the model on its own with the model plus my checks, for each type
+    # I am comparing the model on its own with the model plus my checks, for each type
     log("\nOVERALL")
-    for test_type in ["original", "reworded", "invalid request"]:
+    for test_type in ["original", "reworded", "invalid request", "new", "new reworded"]:
         runs = [r for r in results if r["type"] == test_type]
+        if not runs:
+            continue
         final = sum(1 for r in runs if r["final_result"] == "PASS")
         first = sum(1 for r in runs if r["first_try_accepted"] == "yes")
         log(f"{test_type.capitalize()}: first-try accuracy {first}/{len(runs)} "
@@ -198,4 +297,8 @@ if __name__ == "__main__":
         f"({round(100 * first_all / len(results))}%), final accuracy {final_all}/{len(results)} "
         f"({round(100 * final_all / len(results))}%)")
     log(f"Database rows at the end: {count_database_rows()} (should be 354)")
+    attribution_total = sum(r["attribution_rejections"] for r in results)
+    log(f"Answers rejected by the attribution check: {attribution_total}")
+    stock_total = sum(r["stock_rejections"] for r in results)
+    log(f"Answers rejected by the stock check: {stock_total}")
     log(f"Detailed results saved to {RESULTS_FILE}")
